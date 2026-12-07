@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Control de Inventario</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --azul: #12355b;
+      --azul-2: #1d4f80;
+      --celeste: #e6f0fa;
+      --gris: #6b7280;
+      --borde: #dfe6ee;
+      --fondo: #f4f7fb;
+      --verde: #1f7a4d;
+      --verde-claro: #e3f4ea;
+      --rojo: #c0392b;
+      --rojo-claro: #fbe9e7;
+      --ambar: #b7791f;
+      --ambar-claro: #fdf3e1;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--fondo); color: #10213a; }
+    header { background: var(--azul); color: white; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    header h1 { margin: 0; font-size: 22px; letter-spacing: .5px; }
+    header p { margin: 2px 0 0; opacity: .8; font-size: 13px; }
+    header a { color: white; opacity: .85; font-size: 14px; text-decoration: none; }
+    main { max-width: 1280px; margin: 0 auto; padding: 18px 16px 60px; }
+    button { border: none; border-radius: 8px; padding: 9px 14px; font-size: 14px; cursor: pointer; font-weight: 600; }
+    .btn-azul { background: var(--azul-2); color: white; }
+    .btn-gris { background: #e9eef4; color: #10213a; }
+    .btn-blanco { background: white; color: var(--azul); }
+    .btn-mini { padding: 4px 10px; font-size: 13px; }
+    .btn-borrar { background: transparent; color: var(--rojo); padding: 4px 8px; }
+    .aviso { background: #fff7e6; border: 1px solid #f5c26b; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; font-size: 14px; }
+
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi { background: white; border: 1px solid var(--borde); border-radius: 12px; padding: 14px 16px; }
+    .kpi .etiqueta { font-size: 12px; color: var(--gris); text-transform: uppercase; letter-spacing: .5px; }
+    .kpi .valor { font-size: 24px; font-weight: 800; margin-top: 4px; color: var(--azul); }
+    .kpi .detalle { font-size: 12px; color: var(--gris); margin-top: 2px; }
+    .kpi.destacado { background: var(--azul-2); border-color: var(--azul-2); }
+    .kpi.destacado .etiqueta, .kpi.destacado .detalle { color: rgba(255,255,255,.8); }
+    .kpi.destacado .valor { color: white; }
+
+    .fila { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; margin-bottom: 14px; }
+    @media (max-width: 900px) { .fila { grid-template-columns: 1fr; } }
+    .panel { background: white; border: 1px solid var(--borde); border-radius: 12px; padding: 14px 16px; }
+    .panel h2 { margin: 0 0 12px; font-size: 15px; color: var(--azul); text-transform: uppercase; letter-spacing: .5px; }
+    label { font-size: 12px; color: var(--gris); display: block; margin-bottom: 4px; }
+    select, input { width: 100%; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 8px; font-size: 14px; background: white; }
+    .consulta-datos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .consulta-datos div { background: var(--celeste); border-radius: 10px; padding: 10px; }
+    .consulta-datos .etiqueta { font-size: 11px; color: var(--gris); text-transform: uppercase; }
+    .consulta-datos .valor { font-size: 18px; font-weight: 700; color: var(--azul); margin-top: 2px; }
+    .config { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--borde); }
+    .lienzo { position: relative; height: 330px; }
+
+    .pestanas { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .pestana { background: #e9eef4; color: #10213a; }
+    .pestana.activa { background: var(--azul); color: white; }
+    .barra { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+    .barra input { flex: 1; min-width: 200px; }
+    .contador { font-size: 13px; color: var(--gris); }
+    .tabla-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; color: var(--gris); font-weight: 600; font-size: 11px; text-transform: uppercase; padding: 8px 6px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+    td { padding: 8px 6px; border-bottom: 1px solid #eef2f6; white-space: nowrap; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .chip { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .chip.ok { background: var(--verde-claro); color: var(--verde); }
+    .chip.bajo { background: var(--ambar-claro); color: var(--ambar); }
+    .chip.sin { background: var(--rojo-claro); color: var(--rojo); }
+    .chip.entrada { background: var(--verde-claro); color: var(--verde); }
+    .chip.salida { background: var(--rojo-claro); color: var(--rojo); }
+    .vacio { text-align: center; color: var(--gris); padding: 20px; }
+
+    .fondo-modal { position: fixed; inset: 0; background: rgba(16, 33, 58, .45); display: none; align-items: flex-start; justify-content: center; padding: 30px 12px; overflow-y: auto; z-index: 10; }
+    .fondo-modal.abierto { display: flex; }
+    .modal { background: white; border-radius: 14px; width: 100%; max-width: 560px; padding: 20px; }
+    .modal h2 { margin: 0 0 14px; color: var(--azul); }
+    .grilla-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .grilla-form .ancho { grid-column: 1 / -1; }
+    .ayuda { font-size: 13px; color: var(--gris); margin-top: 10px; min-height: 18px; }
+    .acciones { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+    .mensaje { font-size: 13px; margin-top: 10px; min-height: 18px; color: var(--rojo); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>CONTROL DE INVENTARIO 🚚</h1>
+      <p id="reloj">Datos en vivo desde Supabase</p>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <a href="index.html">← Inicio</a>
+      <button class="btn-blanco" onclick="abrir('entrada')">+ Entrada</button>
+      <button class="btn-blanco" onclick="abrir('salida')">− Salida</button>
+      <button class="btn-blanco" onclick="abrir('producto')">+ Producto</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="aviso" class="aviso" hidden></div>
+
+    <!-- Indicadores -->
+    <section class="kpis">
+      <div class="kpi destacado"><div class="etiqueta">Saldo de stock 💰</div><div class="valor" id="k-saldo">—</div><div class="detalle">Precio de venta × disponibles</div></div>
+      <div class="kpi"><div class="etiqueta">Unidades disponibles ✅</div><div class="valor" id="k-disponibles">—</div><div class="detalle" id="k-disp-det"></div></div>
+      <div class="kpi"><div class="etiqueta">Productos 📦</div><div class="valor" id="k-productos">—</div><div class="detalle" id="k-bajo"></div></div>
+      <div class="kpi"><div class="etiqueta">Ganancia de lo vendido 📈</div><div class="valor" id="k-ganancia">—</div><div class="detalle" id="k-vendidas"></div></div>
+      <div class="kpi"><div class="etiqueta">Máx. / Mín. vendido 📊</div><div class="valor" id="k-maxmin">—</div><div class="detalle" id="k-maxmin-det"></div></div>
+      <div class="kpi"><div class="etiqueta">Entregas pendientes 🛫</div><div class="valor" id="k-entregas">—</div><div class="detalle" id="k-entregas-det"></div></div>
+    </section>
+
+    <!-- Consulta rápida (tu buscador por código) + configuración y gráfico -->
+    <section class="fila">
+      <div class="panel">
+        <h2>Consulta rápida</h2>
+        <label for="consulta">Producto</label>
+        <select id="consulta"></select>
+        <div class="consulta-datos">
+          <div><div class="etiqueta">Inventario actual</div><div class="valor" id="c-disp">—</div></div>
+          <div><div class="etiqueta">Precio de venta</div><div class="valor" id="c-venta">—</div></div>
+          <div><div class="etiqueta">Costo</div><div class="valor" id="c-costo">—</div></div>
+          <div><div class="etiqueta">Ganancia por unidad</div><div class="valor" id="c-gan">—</div></div>
+          <div><div class="etiqueta">Compradas / Vendidas</div><div class="valor" id="c-cv">—</div></div>
+          <div><div class="etiqueta">Saldo del producto</div><div class="valor" id="c-saldo">—</div></div>
+        </div>
+        <div class="config">
+          <div><label for="cfg-cambio">Tipo de cambio (USD)</label><input id="cfg-cambio" type="number" step="0.01" min="0" /></div>
+          <div><label for="cfg-margen">% de ganancia</label><input id="cfg-margen" type="number" step="0.5" min="0" max="100" /></div>
+          <button class="btn-gris" id="btn-config">Guardar</button>
+        </div>
+        <div class="ayuda" id="cfg-msg"></div>
+      </div>
+      <div class="panel">
+        <h2>Gráfico control de inventario</h2>
+        <div class="lienzo"><canvas id="grafico"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Tablas -->
+    <section class="panel">
+      <div class="pestanas">
+        <button class="pestana activa" data-vista="inventario">📦 Inventario</button>
+        <button class="pestana" data-vista="entrada">🛒 Planilla de entrada</button>
+        <button class="pestana" data-vista="salida">📊 Planilla de salida</button>
+        <button class="pestana" data-vista="entregas">🚚 Control de entrega</button>
+      </div>
+      <div class="barra">
+        <input id="buscador" placeholder="Buscar por código, producto o factura…" />
+        <span class="contador" id="contador"></span>
+        <button class="btn-gris" id="btn-entrega" hidden onclick="abrir('entrega')">+ Nueva entrega</button>
+        <button class="btn-gris" id="btn-excel">Descargar Excel</button>
+      </div>
+      <div class="tabla-scroll">
+        <table>
+          <thead id="cabecera"></thead>
+          <tbody id="cuerpo"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Formulario (entrada, salida, producto o entrega) -->
+  <div class="fondo-modal" id="modal">
+    <div class="modal">
+      <h2 id="m-titulo"></h2>
+      <form id="formulario">
+        <div class="grilla-form" id="m-campos"></div>
+        <div class="ayuda" id="m-ayuda"></div>
+        <div class="mensaje" id="m-mensaje"></div>
+        <div class="acciones">
+          <button type="button" class="btn-gris" onclick="cerrar()">Cancelar</button>
+          <button type="submit" class="btn-azul">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =====================================================
+    // 1. CONFIGURACIÓN (tu proyecto de Supabase)
+    // =====================================================
+    const SUPABASE_URL = "https://xslogdsplmwyjffqedbx.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_O7Z8u7v4il2zQQLQ02fGrg_k89i-EEt"; // clave publishable (pública). Nunca la secret / service_role
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let config = { tipo_cambio: 41, margen: 0.22 };
+    let productos = [];    // inv_productos
+    let movimientos = [];  // inv_movimientos (entradas y salidas)
+    let entregas = [];     // inv_entregas
+    let inventario = [];   // productos con todos los cálculos
+    let vista = "inventario";
+    let grafico = null;
+    let formularioActual = null;
+
+    const $ = (id) => document.getElementById(id);
+    const pesos = (n) => "$ " + Number(n || 0).toLocaleString("es-UY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const pesosCorto = (n) => "$ " + Number(n || 0).toLocaleString("es-UY", { maximumFractionDigits: 0 });
+    const entero = (n) => Number(n || 0).toLocaleString("es-UY");
+    const fechaCorta = (f) => (f ? f.split("-").reverse().join("/") : "");
+    const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+    const diaDe = (f) => DIAS[new Date(f + "T00:00:00").getDay()];
+    const hoy = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+    const escapar = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const avisar = (t) => { $("aviso").textContent = t; $("aviso").hidden = !t; };
+
+    // Reloj (como tu =AHORA())
+    function reloj() {
+      $("reloj").textContent = "Datos en vivo desde Supabase · " + new Date().toLocaleString("es-UY", { dateStyle: "full", timeStyle: "short" });
+    }
+    setInterval(reloj, 30000); reloj();
+
+    // =====================================================
+    // 2. Leer datos
+    // =====================================================
+    async function cargarTodo() {
+      const [c, p, m, e] = await Promise.all([
+        db.from("inv_config").select("*").eq("id", 1).maybeSingle(),
+        db.from("inv_productos").select("*").order("fecha_alta"),
+        db.from("inv_movimientos").select("*").order("fecha", { ascending: false }),
+        db.from("inv_entregas").select("*").order("fecha", { ascending: false }),
+      ]);
+      const error = c.error || p.error || m.error || e.error;
+      if (error) { avisar("No se pudieron leer los datos: " + error.message + ". ¿Ejecutaste inventario_supabase.sql en Supabase?"); return; }
+      avisar("");
+      if (c.data) config = c.data;
+      productos = p.data; movimientos = m.data; entregas = e.data;
+      calcular();
+      dibujarTodo();
+    }
+
+    // =====================================================
+    // 3. Cálculos (las mismas fórmulas de tu Excel)
+    //    Precio de venta = Precio USD × tipo de cambio
+    //    Costo = Precio de venta − Precio de venta × % ganancia
+    //    Ganancia = Precio de venta − Costo
+    //    Disponibles = Compradas − Vendidas
+    //    Saldo de stock = Precio de venta × Disponibles
+    // =====================================================
+    function calcular() {
+      const cambio = Number(config.tipo_cambio), margen = Number(config.margen);
+      inventario = productos.map((p) => {
+        const movs = movimientos.filter((m) => m.codigo === p.codigo);
+        const compradas = movs.filter((m) => m.tipo === "entrada").reduce((s, m) => s + m.unidades, 0);
+        const vendidas = movs.filter((m) => m.tipo === "salida").reduce((s, m) => s + m.unidades, 0);
+        const venta = Number(p.precio_usd) * cambio;
+        const costo = venta - venta * margen;
+        const disponibles = compradas - vendidas;
+        const estado = disponibles <= 0 ? "sin" : disponibles < compradas * 0.2 ? "bajo" : "ok";
+        return { ...p, compradas, vendidas, venta, costo, ganancia: venta - costo, disponibles, saldo: venta * disponibles, estado };
+      });
+    }
+
+    function dibujarTodo() {
+      dibujarKpis();
+      llenarConsulta();
+      dibujarGrafico();
+      dibujarTabla();
+      $("cfg-cambio").value = config.tipo_cambio;
+      $("cfg-margen").value = Math.round(Number(config.margen) * 1000) / 10;
+    }
+
+    function dibujarKpis() {
+      const saldo = inventario.reduce((s, p) => s + p.saldo, 0);
+      const disp = inventario.reduce((s, p) => s + p.disponibles, 0);
+      const comp = inventario.reduce((s, p) => s + p.compradas, 0);
+      const vend = inventario.reduce((s, p) => s + p.vendidas, 0);
+      const gan = inventario.reduce((s, p) => s + p.ganancia * p.vendidas, 0);
+      const bajos = inventario.filter((p) => p.estado !== "ok").length;
+      $("k-saldo").textContent = pesosCorto(saldo);
+      $("k-disponibles").textContent = entero(disp);
+      $("k-disp-det").textContent = `De ${entero(comp)} compradas`;
+      $("k-productos").textContent = inventario.length;
+      $("k-bajo").textContent = bajos ? `${bajos} con stock bajo` : "Todos con stock";
+      $("k-ganancia").textContent = pesosCorto(gan);
+      $("k-vendidas").textContent = `${entero(vend)} unidades vendidas`;
+      const conVentas = inventario.filter((p) => p.vendidas > 0);
+      if (conVentas.length) {
+        const max = conVentas.reduce((a, b) => (b.vendidas > a.vendidas ? b : a));
+        const min = conVentas.reduce((a, b) => (b.vendidas < a.vendidas ? b : a));
+        $("k-maxmin").textContent = `${max.vendidas} / ${min.vendidas}`;
+        $("k-maxmin-det").textContent = `${max.codigo} · ${min.codigo}`;
+      }
+      const pend = entregas.filter((e) => !e.entregado);
+      $("k-entregas").textContent = pend.length;
+      $("k-entregas-det").textContent = `${entero(pend.reduce((s, e) => s + e.unidades, 0))} unidades en viaje`;
+    }
+
+    function llenarConsulta() {
+      const sel = $("consulta"), actual = sel.value;
+      sel.innerHTML = inventario.map((p) => `<option value="${escapar(p.codigo)}">${escapar(p.codigo)} · ${escapar(p.producto)}</option>`).join("");
+      if (inventario.some((p) => p.codigo === actual)) sel.value = actual;
+      mostrarConsulta();
+    }
+    function mostrarConsulta() {
+      const p = inventario.find((x) => x.codigo === $("consulta").value);
+      if (!p) return;
+      $("c-disp").textContent = entero(p.disponibles) + " u.";
+      $("c-venta").textContent = pesos(p.venta);
+      $("c-costo").textContent = pesos(p.costo);
+      $("c-gan").textContent = pesos(p.ganancia);
+      $("c-cv").textContent = `${entero(p.compradas)} / ${entero(p.vendidas)}`;
+      $("c-saldo").textContent = pesosCorto(p.saldo);
+    }
+
+    function dibujarGrafico() {
+      const datos = {
+        labels: inventario.map((p) => p.codigo),
+        datasets: [
+          { label: "Disponibles", data: inventario.map((p) => p.disponibles), backgroundColor: "#1d4f80", borderRadius: 3 },
+          { label: "Vendidas", data: inventario.map((p) => p.vendidas), backgroundColor: "#e07b39", borderRadius: 3 },
+        ],
+      };
+      if (grafico) { grafico.data = datos; grafico.update(); return; }
+      grafico = new Chart($("grafico"), {
+        type: "bar", data: datos,
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { x: { stacked: true }, y: { stacked: true, title: { display: true, text: "Unidades" } } },
+          plugins: { tooltip: { callbacks: { title: (i) => { const p = inventario[i[0].dataIndex]; return `${p.codigo} · ${p.producto}`; } } } },
+        },
+      });
+    }
+
+    // =====================================================
+    // 4. Tablas (pestañas)
+    // =====================================================
+    const nombreDe = (codigo) => (productos.find((p) => p.codigo === codigo) || {}).producto || "—";
+
+    function filasDeVista() {
+      const t = $("buscador").value.toLowerCase();
+      const coincide = (...campos) => !t || campos.join(" ").toLowerCase().includes(t);
+      if (vista === "inventario") return inventario.filter((p) => coincide(p.codigo, p.producto));
+      if (vista === "entregas") return entregas.filter((e) => coincide(e.codigo, nombreDe(e.codigo)));
+      return movimientos.filter((m) => m.tipo === vista && coincide(m.codigo, nombreDe(m.codigo), m.factura));
+    }
+
+    function dibujarTabla() {
+      const filas = filasDeVista();
+      $("btn-entrega").hidden = vista !== "entregas";
+      $("contador").textContent = `${filas.length} registros`;
+      const th = (cols) => "<tr>" + cols.map((c) => `<th${c.n ? ' style="text-align:right"' : ""}>${c.t}</th>`).join("") + "</tr>";
+
+      if (vista === "inventario") {
+        $("cabecera").innerHTML = th([{ t: "COD" }, { t: "Fecha" }, { t: "Producto" }, { t: "Precio USD", n: 1 }, { t: "Compradas", n: 1 }, { t: "Costo", n: 1 },
+          { t: "Precio venta", n: 1 }, { t: "Vendidas", n: 1 }, { t: "Ganancia", n: 1 }, { t: "Disponibles", n: 1 }, { t: "Saldo de stock", n: 1 }, { t: "Estado" }, { t: "" }]);
+        $("cuerpo").innerHTML = filas.map((p) => `<tr>
+          <td><strong>${escapar(p.codigo)}</strong></td><td>${fechaCorta(p.fecha_alta)}</td><td>${escapar(p.producto)}</td>
+          <td class="num">US$ ${Number(p.precio_usd).toLocaleString("es-UY")}</td><td class="num">${entero(p.compradas)}</td>
+          <td class="num">${pesos(p.costo)}</td><td class="num">${pesos(p.venta)}</td><td class="num">${entero(p.vendidas)}</td>
+          <td class="num">${pesos(p.ganancia)}</td><td class="num"><strong>${entero(p.disponibles)}</strong></td><td class="num">${pesos(p.saldo)}</td>
+          <td><span class="chip ${p.estado}">${p.estado === "ok" ? "OK" : p.estado === "bajo" ? "Stock bajo" : "Sin stock"}</span></td>
+          <td><button class="btn-borrar" title="Borrar producto" onclick="borrar('inv_productos','codigo','${escapar(p.codigo)}','el producto ${escapar(p.codigo)} y todos sus movimientos')">✕</button></td>
+        </tr>`).join("");
+      } else if (vista === "entregas") {
+        $("cabecera").innerHTML = th([{ t: "COD" }, { t: "Fecha" }, { t: "Día" }, { t: "Producto en viaje" }, { t: "Unidades", n: 1 }, { t: "Entregado" }, { t: "" }]);
+        $("cuerpo").innerHTML = filas.map((e) => `<tr>
+          <td><strong>${escapar(e.codigo)}</strong></td><td>${fechaCorta(e.fecha)}</td><td>${diaDe(e.fecha)}</td><td>${escapar(nombreDe(e.codigo))}</td>
+          <td class="num">${entero(e.unidades)}</td>
+          <td><label style="display:flex;gap:6px;align-items:center;margin:0;color:inherit;font-size:13px"><input type="checkbox" style="width:auto" ${e.entregado ? "checked" : ""} onchange="marcarEntrega(${e.id}, this.checked)"> ${e.entregado ? "✅ Entregado" : "En viaje"}</label></td>
+          <td><button class="btn-borrar" onclick="borrar('inv_entregas','id',${e.id},'esta entrega')">✕</button></td>
+        </tr>`).join("");
+      } else {
+        $("cabecera").innerHTML = th([{ t: "Nro. factura" }, { t: "Fecha" }, { t: "COD" }, { t: "Producto" }, { t: "Precio USD", n: 1 }, { t: vista === "entrada" ? "U. compradas" : "U. vendidas", n: 1 }, { t: "" }]);
+        $("cuerpo").innerHTML = filas.map((m) => {
+          const p = productos.find((x) => x.codigo === m.codigo) || {};
+          return `<tr><td>${escapar(m.factura)}</td><td>${fechaCorta(m.fecha)}</td><td><strong>${escapar(m.codigo)}</strong></td><td>${escapar(p.producto)}</td>
+            <td class="num">US$ ${Number(p.precio_usd || 0).toLocaleString("es-UY")}</td><td class="num">${entero(m.unidades)}</td>
+            <td><button class="btn-borrar" onclick="borrar('inv_movimientos','id',${m.id},'este movimiento')">✕</button></td></tr>`;
+        }).join("");
+      }
+      if (!filas.length) $("cuerpo").innerHTML = '<tr><td colspan="13" class="vacio">No hay registros.</td></tr>';
+    }
+
+    // =====================================================
+    // 5. Formularios
+    // =====================================================
+    const opcionesProductos = () => inventario.map((p) => `<option value="${escapar(p.codigo)}">${escapar(p.codigo)} · ${escapar(p.producto)} (${p.disponibles} disp.)</option>`).join("");
+
+    function abrir(tipo) {
+      formularioActual = tipo;
+      $("m-mensaje").textContent = ""; $("m-ayuda").textContent = "";
+      const campos = {
+        entrada: { titulo: "🛒 Registrar entrada (compra)", html: `
+          <div class="ancho"><label>Producto</label><select id="f-codigo" required>${opcionesProductos()}</select></div>
+          <div><label>Nro. factura</label><input id="f-factura" placeholder="USTW3665" required /></div>
+          <div><label>Fecha</label><input id="f-fecha" type="date" value="${hoy()}" required /></div>
+          <div><label>Unidades compradas</label><input id="f-unidades" type="number" min="1" step="1" value="10" required /></div>` },
+        salida: { titulo: "📊 Registrar salida (venta)", html: `
+          <div class="ancho"><label>Producto</label><select id="f-codigo" required>${opcionesProductos()}</select></div>
+          <div><label>Nro. factura</label><input id="f-factura" placeholder="UJK160" required /></div>
+          <div><label>Fecha</label><input id="f-fecha" type="date" value="${hoy()}" required /></div>
+          <div><label>Unidades vendidas</label><input id="f-unidades" type="number" min="1" step="1" value="1" required /></div>
+          <div style="display:flex;align-items:end"><label style="display:flex;gap:6px;align-items:center;margin:0"><input id="f-entrega" type="checkbox" style="width:auto" checked> Crear control de entrega</label></div>` },
+        producto: { titulo: "📦 Nuevo producto", html: `
+          <div class="ancho"><label>Nombre del producto</label><input id="f-producto" placeholder="Whisky Buchanan's 12 (1 litro)" required /></div>
+          <div><label>Precio USD</label><input id="f-usd" type="number" min="0" step="0.01" required /></div>
+          <div><label>Fecha de alta</label><input id="f-fecha" type="date" value="${hoy()}" required /></div>
+          <div><label>Unidades compradas (stock inicial)</label><input id="f-unidades" type="number" min="0" step="1" value="0" /></div>
+          <div><label>Nro. factura de compra</label><input id="f-factura" placeholder="USTW3665" /></div>` },
+        entrega: { titulo: "🚚 Nueva entrega", html: `
+          <div class="ancho"><label>Producto</label><select id="f-codigo" required>${opcionesProductos()}</select></div>
+          <div><label>Fecha</label><input id="f-fecha" type="date" value="${hoy()}" required /></div>
+          <div><label>Unidades</label><input id="f-unidades" type="number" min="1" step="1" value="1" required /></div>` },
+      }[tipo];
+      $("m-titulo").textContent = campos.titulo;
+      $("m-campos").innerHTML = campos.html;
+      ["f-codigo", "f-unidades", "f-producto", "f-usd"].forEach((id) => $(id) && $(id).addEventListener("input", ayudaFormulario));
+      ayudaFormulario();
+      $("modal").classList.add("abierto");
+    }
+    function cerrar() { $("modal").classList.remove("abierto"); }
+
+    // Muestra el cálculo en vivo debajo del formulario
+    function ayudaFormulario() {
+      const cambio = Number(config.tipo_cambio), margen = Number(config.margen);
+      if (formularioActual === "producto") {
+        const usd = Number($("f-usd").value || 0), nombre = $("f-producto").value;
+        $("m-ayuda").textContent = `Código: ${nuevoCodigo(nombre)} · Precio de venta: ${pesos(usd * cambio)} · Costo: ${pesos(usd * cambio * (1 - margen))}`;
+        return;
+      }
+      const p = inventario.find((x) => x.codigo === ($("f-codigo") || {}).value);
+      if (!p) return;
+      const u = Number($("f-unidades").value || 0);
+      if (formularioActual === "salida") {
+        $("m-ayuda").textContent = `Disponibles: ${p.disponibles} · Total venta: ${pesos(p.venta * u)} · Ganancia: ${pesos(p.ganancia * u)}`;
+      } else if (formularioActual === "entrada") {
+        $("m-ayuda").textContent = `Stock actual: ${p.disponibles} → quedará en ${p.disponibles + u} · Costo de la compra: ${pesos(p.costo * u)}`;
+      } else {
+        $("m-ayuda").textContent = `${p.producto}`;
+      }
+    }
+
+    // Código como tu fórmula: IZQUIERDA(producto; 2) & número
+    function nuevoCodigo(nombre) {
+      const letras = (nombre || "Pr").trim().slice(0, 2);
+      const pref = letras.charAt(0).toUpperCase() + letras.slice(1).toLowerCase();
+      const numeros = productos.map((p) => parseInt(String(p.codigo).replace(/\D/g, ""), 10)).filter((n) => !isNaN(n));
+      return pref + ((numeros.length ? Math.max(...numeros) : 7) + 1);
+    }
+
+    $("formulario").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fallo = (t) => { $("m-mensaje").textContent = t; };
+      let error;
+      if (formularioActual === "entrada" || formularioActual === "salida") {
+        const codigo = $("f-codigo").value, unidades = parseInt($("f-unidades").value, 10);
+        const p = inventario.find((x) => x.codigo === codigo);
+        if (formularioActual === "salida" && unidades > p.disponibles) return fallo(`No hay stock suficiente: quedan ${p.disponibles} unidades de ${p.producto}.`);
+        ({ error } = await db.from("inv_movimientos").insert({ tipo: formularioActual, factura: $("f-factura").value.trim(), fecha: $("f-fecha").value, codigo, unidades }));
+        if (!error && formularioActual === "salida" && $("f-entrega").checked) {
+          ({ error } = await db.from("inv_entregas").insert({ codigo, fecha: $("f-fecha").value, unidades, entregado: false }));
+        }
+      } else if (formularioActual === "producto") {
+        const nombre = $("f-producto").value.trim(), codigo = nuevoCodigo(nombre), unidades = parseInt($("f-unidades").value || "0", 10);
+        ({ error } = await db.from("inv_productos").insert({ codigo, producto: nombre, precio_usd: Number($("f-usd").value), fecha_alta: $("f-fecha").value }));
+        if (!error && unidades > 0) {
+          ({ error } = await db.from("inv_movimientos").insert({ tipo: "entrada", factura: $("f-factura").value.trim() || "STOCK-INICIAL", fecha: $("f-fecha").value, codigo, unidades }));
+        }
+      } else {
+        ({ error } = await db.from("inv_entregas").insert({ codigo: $("f-codigo").value, fecha: $("f-fecha").value, unidades: parseInt($("f-unidades").value, 10), entregado: false }));
+      }
+      if (error) return fallo("No se pudo guardar: " + error.message);
+      cerrar();
+      await cargarTodo();
+    });
+
+    async function marcarEntrega(id, entregado) {
+      const { error } = await db.from("inv_entregas").update({ entregado }).eq("id", id);
+      if (error) return alert("No se pudo actualizar: " + error.message);
+      const e = entregas.find((x) => x.id === id); if (e) e.entregado = entregado;
+      dibujarKpis(); dibujarTabla();
+    }
+
+    async function borrar(tabla, campo, valor, descripcion) {
+      if (!confirm(`¿Borrar ${descripcion}? No se puede deshacer.`)) return;
+      const { error } = await db.from(tabla).delete().eq(campo, valor);
+      if (error) return alert("No se pudo borrar: " + error.message);
+      await cargarTodo();
+    }
+
+    // Configuración: tipo de cambio y % de ganancia
+    $("btn-config").addEventListener("click", async () => {
+      const tipo_cambio = Number($("cfg-cambio").value), margen = Number($("cfg-margen").value) / 100;
+      if (!(tipo_cambio > 0) || margen < 0 || margen >= 1) { $("cfg-msg").textContent = "Revisá los valores."; return; }
+      const { error } = await db.from("inv_config").upsert({ id: 1, tipo_cambio, margen });
+      if (error) { $("cfg-msg").textContent = "No se pudo guardar: " + error.message; return; }
+      config = { id: 1, tipo_cambio, margen };
+      $("cfg-msg").textContent = "Guardado ✔ Todos los precios se recalcularon.";
+      calcular(); dibujarTodo();
+    });
+
+    // =====================================================
+    // 6. Descargar a Excel (CSV)
+    // =====================================================
+    $("btn-excel").addEventListener("click", () => {
+      const num = (n) => String(Math.round(Number(n) * 100) / 100).replace(".", ",");
+      let filas;
+      if (vista === "inventario") {
+        filas = [["COD", "Fecha", "Producto", "Precio USD", "U. Compradas", "Costo", "Precio de Venta", "U. Vendidas", "Ganancia", "U. Disponibles", "Saldo de Stock"],
+          ...filasDeVista().map((p) => [p.codigo, fechaCorta(p.fecha_alta), p.producto, num(p.precio_usd), p.compradas, num(p.costo), num(p.venta), p.vendidas, num(p.ganancia), p.disponibles, num(p.saldo)])];
+      } else if (vista === "entregas") {
+        filas = [["COD", "Fecha", "Día", "Producto en viaje", "Unidades", "Entregado"],
+          ...filasDeVista().map((e) => [e.codigo, fechaCorta(e.fecha), diaDe(e.fecha), nombreDe(e.codigo), e.unidades, e.entregado ? "Sí" : "No"])];
+      } else {
+        filas = [["Nro. Factura", "Fecha", "COD", "Producto", vista === "entrada" ? "U. Compradas" : "U. Vendidas"],
+          ...filasDeVista().map((m) => [m.factura, fechaCorta(m.fecha), m.codigo, nombreDe(m.codigo), m.unidades])];
+      }
+      const csv = filas.map((f) => f.map((x) => '"' + String(x ?? "").replace(/"/g, '""') + '"').join(";")).join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+      a.download = `inventario_${vista}_${hoy()}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    // Eventos
+    document.querySelectorAll(".pestana").forEach((b) => b.addEventListener("click", () => {
+      document.querySelectorAll(".pestana").forEach((x) => x.classList.remove("activa"));
+      b.classList.add("activa"); vista = b.dataset.vista; dibujarTabla();
+    }));
+    $("buscador").addEventListener("input", dibujarTabla);
+    $("consulta").addEventListener("change", mostrarConsulta);
+
+    Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    cargarTodo();
+  </script>
+</body>
+</html>

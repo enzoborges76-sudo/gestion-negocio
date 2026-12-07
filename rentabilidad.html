@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rentabilidad y Ventas</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --violeta: #5b2a6e;
+      --violeta-2: #7b3f91;
+      --violeta-claro: #f3e8f7;
+      --gris: #6b7280;
+      --borde: #e7dff0;
+      --fondo: #f7f4fa;
+      --verde: #1f7a4d;
+      --rojo: #c0392b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--fondo); color: #1f1630; }
+    header { background: var(--violeta); color: white; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    header h1 { margin: 0; font-size: 22px; letter-spacing: .5px; }
+    header p { margin: 2px 0 0; opacity: .8; font-size: 13px; }
+    main { max-width: 1280px; margin: 0 auto; padding: 18px 16px 60px; }
+    button { border: none; border-radius: 8px; padding: 9px 14px; font-size: 14px; cursor: pointer; font-weight: 600; }
+    .btn-blanco { background: white; color: var(--violeta); }
+    .btn-violeta { background: var(--violeta-2); color: white; }
+    .btn-gris { background: #efe9f4; color: #1f1630; }
+    .btn-borrar { background: transparent; color: var(--rojo); padding: 4px 8px; }
+
+    .aviso { background: #fff7e6; border: 1px solid #f5c26b; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; font-size: 14px; }
+
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi { background: var(--violeta-2); color: white; border-radius: 12px; padding: 14px 16px; }
+    .kpi .etiqueta { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; opacity: .85; }
+    .kpi .valor { font-size: 28px; font-weight: 800; margin-top: 6px; }
+
+    .filtros { background: white; border: 1px solid var(--borde); border-radius: 12px; padding: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; margin-bottom: 14px; }
+    label { font-size: 12px; color: var(--gris); display: block; margin-bottom: 4px; }
+    select, input { width: 100%; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 8px; font-size: 14px; background: white; }
+
+    .graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .panel { background: white; border: 1px solid var(--borde); border-radius: 12px; padding: 14px 16px; }
+    .panel h2 { margin: 0 0 10px; font-size: 15px; color: var(--violeta); text-transform: uppercase; letter-spacing: .5px; }
+    .lienzo { position: relative; height: 320px; }
+    .lienzo.alto { height: 420px; }
+
+    .barra { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+    .barra input { flex: 1; min-width: 200px; }
+    .contador { font-size: 13px; color: var(--gris); }
+    .tabla-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; color: var(--gris); font-weight: 600; font-size: 11px; text-transform: uppercase; padding: 8px 6px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+    td { padding: 8px 6px; border-bottom: 1px solid #f1ecf5; white-space: nowrap; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .etiqueta-area { background: var(--violeta-claro); color: var(--violeta); padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+
+    /* Formulario de nueva venta */
+    .fondo-modal { position: fixed; inset: 0; background: rgba(31, 22, 48, .45); display: none; align-items: flex-start; justify-content: center; padding: 30px 12px; overflow-y: auto; z-index: 10; }
+    .fondo-modal.abierto { display: flex; }
+    .modal { background: white; border-radius: 14px; width: 100%; max-width: 720px; padding: 20px; }
+    .modal h2 { margin: 0 0 14px; color: var(--violeta); }
+    .grilla-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    .resumen { margin-top: 14px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .resumen div { background: var(--violeta-claro); border-radius: 10px; padding: 10px; }
+    .resumen .etiqueta { font-size: 11px; color: var(--gris); text-transform: uppercase; }
+    .resumen .valor { font-size: 17px; font-weight: 700; color: var(--violeta); margin-top: 2px; }
+    .acciones { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+    .mensaje { font-size: 13px; margin-top: 10px; min-height: 18px; }
+    .mensaje.error { color: var(--rojo); }
+    .mensaje.exito { color: var(--verde); }
+    @media (max-width: 600px) { .resumen { grid-template-columns: repeat(2, 1fr); } .graficos { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>RENTABILIDAD Y VENTAS</h1>
+      <p>Estudio contable · Datos en vivo desde Supabase</p>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn-blanco" id="btn-nueva">+ Nueva venta</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="aviso" class="aviso" hidden></div>
+
+    <!-- Indicadores -->
+    <section class="kpis">
+      <div class="kpi"><div class="etiqueta">Ventas totales</div><div class="valor" id="kpi-ventas">—</div></div>
+      <div class="kpi"><div class="etiqueta">Ganancia total</div><div class="valor" id="kpi-ganancia">—</div></div>
+      <div class="kpi"><div class="etiqueta">Margen de ganancia (promedio)</div><div class="valor" id="kpi-margen">—</div></div>
+      <div class="kpi"><div class="etiqueta">Cantidad de servicios</div><div class="valor" id="kpi-cantidad">—</div></div>
+    </section>
+
+    <!-- Filtros (como las segmentaciones de Excel) -->
+    <section class="filtros">
+      <div><label for="f-cliente">Cliente</label><select id="f-cliente"></select></div>
+      <div><label for="f-area">Área</label><select id="f-area"></select></div>
+      <div><label for="f-mes">Mes</label><select id="f-mes"></select></div>
+      <div><label for="f-pago">Forma de pago</label><select id="f-pago"></select></div>
+      <div><label for="f-responsable">Responsable</label><select id="f-responsable"></select></div>
+      <div><button class="btn-gris" id="btn-limpiar" style="width:100%">Limpiar filtros</button></div>
+    </section>
+
+    <!-- Gráficos -->
+    <section class="graficos">
+      <div class="panel" style="grid-row: span 2;">
+        <h2>Ventas por cliente</h2>
+        <div class="lienzo alto"><canvas id="g-clientes"></canvas></div>
+      </div>
+      <div class="panel">
+        <h2>Ganancia según el área</h2>
+        <div class="lienzo"><canvas id="g-areas"></canvas></div>
+      </div>
+      <div class="panel">
+        <h2>Total por forma de pago</h2>
+        <div class="lienzo"><canvas id="g-pagos"></canvas></div>
+      </div>
+      <div class="panel" style="grid-column: 1 / -1;">
+        <h2>Ventas y ganancia por mes</h2>
+        <div class="lienzo"><canvas id="g-meses"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Detalle -->
+    <section class="panel">
+      <h2>Detalle de servicios</h2>
+      <div class="barra">
+        <input id="buscador" placeholder="Buscar por código, cliente, servicio o responsable…" />
+        <span class="contador" id="contador"></span>
+        <button class="btn-gris" id="btn-excel">Descargar Excel</button>
+      </div>
+      <div class="tabla-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Código</th><th>Emisión</th><th>Cliente</th><th>Servicio</th><th>Área</th><th>Responsable</th>
+              <th style="text-align:right">Horas</th><th style="text-align:right">Venta</th><th style="text-align:right">Costo</th>
+              <th style="text-align:right">Ganancia</th><th style="text-align:right">Margen</th><th>Forma de pago</th><th>Cobro</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="tabla"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Formulario de nueva venta -->
+  <div class="fondo-modal" id="modal">
+    <div class="modal">
+      <h2>Nueva venta</h2>
+      <form id="form-venta">
+        <div class="grilla-form">
+          <div><label for="n-fecha">Fecha de emisión</label><input id="n-fecha" type="date" required /></div>
+          <div><label for="n-cliente">Cliente</label><input id="n-cliente" list="lista-clientes" required placeholder="Elegí o escribí uno nuevo" /></div>
+          <div><label for="n-servicio">Servicio</label><select id="n-servicio" required></select></div>
+          <div><label for="n-area">Área</label><input id="n-area" readonly /></div>
+          <div><label for="n-responsable">Responsable</label><input id="n-responsable" list="lista-responsables" required /></div>
+          <div><label for="n-horas">Horas trabajadas</label><input id="n-horas" type="number" min="0.25" step="0.25" value="10" required /></div>
+          <div><label for="n-pago">Forma de pago</label><select id="n-pago" required></select></div>
+          <div><label for="n-vencimiento">Fecha de vencimiento</label><input id="n-vencimiento" type="date" readonly /></div>
+          <div><label for="n-cobro">Fecha de cobro</label><input id="n-cobro" type="date" /></div>
+        </div>
+        <datalist id="lista-clientes"></datalist>
+        <datalist id="lista-responsables"></datalist>
+
+        <!-- Cálculo en vivo (las mismas fórmulas del Excel) -->
+        <div class="resumen">
+          <div><div class="etiqueta">Venta total</div><div class="valor" id="r-venta">$ 0</div></div>
+          <div><div class="etiqueta">Costo total</div><div class="valor" id="r-costo">$ 0</div></div>
+          <div><div class="etiqueta">Ganancia</div><div class="valor" id="r-ganancia">$ 0</div></div>
+          <div><div class="etiqueta">Margen</div><div class="valor" id="r-margen">0%</div></div>
+        </div>
+        <div class="contador" id="r-detalle" style="margin-top:8px"></div>
+
+        <div class="mensaje" id="mensaje"></div>
+        <div class="acciones">
+          <button type="button" class="btn-gris" id="btn-cancelar">Cancelar</button>
+          <button type="submit" class="btn-violeta">Guardar venta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =====================================================
+    // 1. CONFIGURACIÓN (tu proyecto de Supabase)
+    // =====================================================
+    const SUPABASE_URL = "https://xslogdsplmwyjffqedbx.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_O7Z8u7v4il2zQQLQ02fGrg_k89i-EEt"; // clave publishable (pública). Nunca la secret / service_role
+
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // Datos en memoria
+    let ventas = [];      // tabla "ventas"
+    let catalogo = [];    // tabla "catalogo_servicios" (tu Lista de Precio)
+    let formasPago = [];  // tabla "formas_pago"
+    const graficos = {};
+
+    const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+    const COLORES = ["#7b3f91", "#e07b39", "#2e7d32", "#2b8fd6", "#a23b8f", "#6aa84f", "#1f4e79", "#8e4b1f", "#c27ba0", "#4d4d4d"];
+
+    const $ = (id) => document.getElementById(id);
+    const pesos = (n) => "$ " + Number(n || 0).toLocaleString("es-UY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const pesosCorto = (n) => "$ " + Number(n || 0).toLocaleString("es-UY", { maximumFractionDigits: 0 });
+    const porcentaje = (n) => (Number(n || 0) * 100).toLocaleString("es-UY", { maximumFractionDigits: 1 }) + "%";
+    const mesDe = (fecha) => MESES[Number(String(fecha).slice(5, 7)) - 1];
+    const fechaCorta = (f) => f ? f.split("-").reverse().join("/") : "";
+    const escapar = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    function avisar(texto) { $("aviso").textContent = texto; $("aviso").hidden = !texto; }
+
+    // =====================================================
+    // 2. Leer datos de Supabase
+    // =====================================================
+    async function cargarTodo() {
+      const [v, c, f] = await Promise.all([
+        db.from("ventas").select("*").order("fecha_emision", { ascending: false }),
+        db.from("catalogo_servicios").select("*").order("servicio"),
+        db.from("formas_pago").select("*").order("forma"),
+      ]);
+      const error = v.error || c.error || f.error;
+      if (error) {
+        avisar("No se pudieron leer los datos: " + error.message + ". ¿Ejecutaste el archivo rentabilidad_supabase.sql en Supabase?");
+        return;
+      }
+      avisar("");
+      ventas = v.data.map((x) => ({ ...x, mes: mesDe(x.fecha_emision) }));
+      catalogo = c.data;
+      formasPago = f.data;
+      llenarFiltros();
+      llenarFormulario();
+      actualizar();
+    }
+
+    // =====================================================
+    // 3. Filtros (como las segmentaciones del dashboard)
+    // =====================================================
+    const FILTROS = { "f-cliente": "cliente", "f-area": "area", "f-mes": "mes", "f-pago": "forma_pago", "f-responsable": "responsable" };
+
+    function llenarFiltros() {
+      for (const [id, campo] of Object.entries(FILTROS)) {
+        const sel = $(id);
+        const actual = sel.value;
+        let valores = [...new Set(ventas.map((v) => v[campo]))];
+        valores = campo === "mes" ? MESES.filter((m) => valores.includes(m)) : valores.sort((a, b) => a.localeCompare(b, "es"));
+        sel.innerHTML = '<option value="">Todos</option>' + valores.map((v) => `<option>${escapar(v)}</option>`).join("");
+        if (valores.includes(actual)) sel.value = actual;
+      }
+    }
+
+    function ventasFiltradas() {
+      const texto = $("buscador").value.toLowerCase();
+      return ventas.filter((v) => {
+        for (const [id, campo] of Object.entries(FILTROS)) {
+          const elegido = $(id).value;
+          if (elegido && v[campo] !== elegido) return false;
+        }
+        if (texto) {
+          const todo = [v.codigo, v.cliente, v.servicio, v.responsable, v.area].join(" ").toLowerCase();
+          if (!todo.includes(texto)) return false;
+        }
+        return true;
+      });
+    }
+
+    // Suma un campo agrupando por otro (como una tabla dinámica)
+    function agrupar(lista, campoGrupo, campoValor) {
+      const r = {};
+      lista.forEach((v) => { r[v[campoGrupo]] = (r[v[campoGrupo]] || 0) + Number(v[campoValor]); });
+      return r;
+    }
+
+    // =====================================================
+    // 4. Dibujar indicadores, gráficos y tabla
+    // =====================================================
+    function actualizar() {
+      const lista = ventasFiltradas();
+
+      // Indicadores (mismos cálculos que tu hoja "Consultor")
+      const totalVentas = lista.reduce((s, v) => s + Number(v.venta_total), 0);
+      const totalGanancia = lista.reduce((s, v) => s + Number(v.ganancia), 0);
+      const margenProm = lista.length ? lista.reduce((s, v) => s + Number(v.margen), 0) / lista.length : 0;
+      $("kpi-ventas").textContent = pesos(totalVentas);
+      $("kpi-ganancia").textContent = pesos(totalGanancia);
+      $("kpi-margen").textContent = porcentaje(margenProm);
+      $("kpi-cantidad").textContent = lista.length;
+
+      // Ventas por cliente (de mayor a menor)
+      const porCliente = Object.entries(agrupar(lista, "cliente", "venta_total")).sort((a, b) => b[1] - a[1]);
+      dibujar("g-clientes", "bar", {
+        labels: porCliente.map((x) => x[0]),
+        datasets: [{ label: "Ventas", data: porCliente.map((x) => x[1]), backgroundColor: "#a35bb8", borderRadius: 4 }],
+      }, { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { ticks: { callback: (v) => pesosCorto(v) } } } });
+
+      // Ganancia por área (porcentaje del total)
+      const porArea = Object.entries(agrupar(lista, "area", "ganancia")).sort((a, b) => b[1] - a[1]);
+      dibujar("g-areas", "doughnut", {
+        labels: porArea.map((x) => x[0]),
+        datasets: [{ data: porArea.map((x) => x[1]), backgroundColor: COLORES }],
+      }, {
+        cutout: "55%",
+        plugins: {
+          legend: { position: "right" },
+          tooltip: { callbacks: { label: (c) => `${c.label}: ${pesos(c.raw)} (${porcentaje(c.raw / (totalGanancia || 1))})` } },
+        },
+      });
+
+      // Total por forma de pago
+      const porPago = Object.entries(agrupar(lista, "forma_pago", "venta_total")).sort((a, b) => b[1] - a[1]);
+      dibujar("g-pagos", "bar", {
+        labels: porPago.map((x) => x[0]),
+        datasets: [{ label: "Total", data: porPago.map((x) => x[1]), backgroundColor: "#7b3f91", borderRadius: 4 }],
+      }, { plugins: { legend: { display: false } }, scales: { y: { ticks: { callback: (v) => pesosCorto(v) } } } });
+
+      // Ventas y ganancia por mes
+      const vMes = agrupar(lista, "mes", "venta_total");
+      const gMes = agrupar(lista, "mes", "ganancia");
+      const meses = MESES.filter((m) => vMes[m] !== undefined);
+      dibujar("g-meses", "bar", {
+        labels: meses,
+        datasets: [
+          { label: "Ventas", data: meses.map((m) => vMes[m]), backgroundColor: "#a35bb8", borderRadius: 4 },
+          { label: "Ganancia", data: meses.map((m) => gMes[m]), backgroundColor: "#e07b39", borderRadius: 4 },
+        ],
+      }, { scales: { y: { ticks: { callback: (v) => pesosCorto(v) } } } });
+
+      // Tabla (primeras 200 filas para que sea rápida)
+      $("contador").textContent = `${lista.length} servicios`;
+      $("tabla").innerHTML = lista.slice(0, 200).map((v) => `
+        <tr>
+          <td>${escapar(v.codigo)}</td>
+          <td>${fechaCorta(v.fecha_emision)}</td>
+          <td>${escapar(v.cliente)}</td>
+          <td>${escapar(v.servicio)}</td>
+          <td><span class="etiqueta-area">${escapar(v.area)}</span></td>
+          <td>${escapar(v.responsable)}</td>
+          <td class="num">${Number(v.horas).toLocaleString("es-UY")}</td>
+          <td class="num">${pesos(v.venta_total)}</td>
+          <td class="num">${pesos(v.costo_total)}</td>
+          <td class="num">${pesos(v.ganancia)}</td>
+          <td class="num">${porcentaje(v.margen)}</td>
+          <td>${escapar(v.forma_pago)}</td>
+          <td>${fechaCorta(v.fecha_cobro)}</td>
+          <td><button class="btn-borrar" onclick="borrarVenta(${v.id})" title="Borrar">✕</button></td>
+        </tr>`).join("") || '<tr><td colspan="14" style="text-align:center;color:#6b7280;padding:20px">No hay servicios con esos filtros.</td></tr>';
+    }
+
+    // Crea o actualiza un gráfico
+    function dibujar(id, tipo, datos, opciones) {
+      if (graficos[id]) {
+        graficos[id].data = datos;
+        graficos[id].update();
+        return;
+      }
+      graficos[id] = new Chart($(id), { type: tipo, data: datos, options: { responsive: true, maintainAspectRatio: false, ...opciones } });
+    }
+
+    // =====================================================
+    // 5. Nueva venta (los precios salen del catálogo, como tu BUSCARV/INDICE)
+    // =====================================================
+    function llenarFormulario() {
+      $("n-servicio").innerHTML = catalogo.map((c) => `<option>${escapar(c.servicio)}</option>`).join("");
+      $("n-pago").innerHTML = formasPago.map((f) => `<option>${escapar(f.forma)}</option>`).join("");
+      $("lista-clientes").innerHTML = [...new Set(ventas.map((v) => v.cliente))].sort().map((c) => `<option value="${escapar(c)}">`).join("");
+      $("lista-responsables").innerHTML = [...new Set(ventas.map((v) => v.responsable))].sort().map((c) => `<option value="${escapar(c)}">`).join("");
+    }
+
+    function sumarDias(fecha, dias) {
+      if (!fecha) return "";
+      const d = new Date(fecha + "T00:00:00");
+      d.setDate(d.getDate() + Number(dias || 0));
+      return d.toISOString().slice(0, 10);
+    }
+
+    function calcularFormulario() {
+      const cat = catalogo.find((c) => c.servicio === $("n-servicio").value);
+      const pago = formasPago.find((f) => f.forma === $("n-pago").value);
+      const horas = Number($("n-horas").value || 0);
+      if (!cat) return;
+      $("n-area").value = cat.area;
+      $("n-vencimiento").value = sumarDias($("n-fecha").value, pago ? pago.plazo_dias : 0);
+
+      const venta = cat.tarifa_hora_venta * (1 - cat.descuento) * horas;
+      const costo = cat.costo_hora * horas;
+      $("r-venta").textContent = pesos(venta);
+      $("r-costo").textContent = pesos(costo);
+      $("r-ganancia").textContent = pesos(venta - costo);
+      $("r-margen").textContent = porcentaje(venta ? (venta - costo) / venta : 0);
+      $("r-detalle").textContent = `Tarifa ${pesos(cat.tarifa_hora_venta)}/h · Descuento ${porcentaje(cat.descuento)} · Costo ${pesos(cat.costo_hora)}/h · Plazo ${pago ? pago.plazo_dias : 0} días`;
+    }
+
+    function siguienteCodigo() {
+      const numeros = ventas.map((v) => parseInt(String(v.codigo || "").replace(/\D/g, ""), 10)).filter((n) => !isNaN(n));
+      const siguiente = (numeros.length ? Math.max(...numeros) : 0) + 1;
+      return "SV-" + String(siguiente).padStart(4, "0");
+    }
+
+    function abrirModal() {
+      $("form-venta").reset();
+      const hoy = new Date(); hoy.setMinutes(hoy.getMinutes() - hoy.getTimezoneOffset());
+      $("n-fecha").value = hoy.toISOString().slice(0, 10);
+      $("n-horas").value = 10;
+      $("mensaje").textContent = "";
+      calcularFormulario();
+      $("modal").classList.add("abierto");
+    }
+    function cerrarModal() { $("modal").classList.remove("abierto"); }
+
+    $("form-venta").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const cat = catalogo.find((c) => c.servicio === $("n-servicio").value);
+      const pago = formasPago.find((f) => f.forma === $("n-pago").value);
+      const nueva = {
+        codigo: siguienteCodigo(),
+        fecha_emision: $("n-fecha").value,
+        cliente: $("n-cliente").value.trim(),
+        servicio: cat.servicio,
+        area: cat.area,
+        responsable: $("n-responsable").value.trim(),
+        horas: Number($("n-horas").value),
+        valor_hora_venta: cat.tarifa_hora_venta,  // se guarda el precio del momento
+        descuento: cat.descuento,
+        costo_hora: cat.costo_hora,
+        forma_pago: pago.forma,
+        plazo_dias: pago.plazo_dias,
+        fecha_vencimiento: $("n-vencimiento").value || null,
+        fecha_cobro: $("n-cobro").value || null,
+      };
+      const { error } = await db.from("ventas").insert(nueva);
+      if (error) {
+        $("mensaje").textContent = "No se pudo guardar: " + error.message;
+        $("mensaje").className = "mensaje error";
+        return;
+      }
+      cerrarModal();
+      await cargarTodo();
+    });
+
+    async function borrarVenta(id) {
+      const v = ventas.find((x) => x.id === id);
+      if (!confirm(`¿Borrar el servicio ${v.codigo} de ${v.cliente}? No se puede deshacer.`)) return;
+      const { error } = await db.from("ventas").delete().eq("id", id);
+      if (error) return alert("No se pudo borrar: " + error.message);
+      await cargarTodo();
+    }
+
+    // =====================================================
+    // 6. Descargar a Excel (CSV que Excel en español abre directo)
+    // =====================================================
+    $("btn-excel").addEventListener("click", () => {
+      const columnas = ["Código", "Fecha emisión", "Mes", "Cliente", "Servicio", "Área", "Responsable", "Horas", "Valor hora venta", "Descuento %",
+        "Venta total", "Costo hora", "Costo total", "Ganancia", "Margen %", "Forma de pago", "Plazo (días)", "Fecha vencimiento", "Fecha de cobro"];
+      const num = (n) => String(Number(n)).replace(".", ",");
+      const filas = ventasFiltradas().map((v) => [v.codigo, fechaCorta(v.fecha_emision), v.mes, v.cliente, v.servicio, v.area, v.responsable,
+        num(v.horas), num(v.valor_hora_venta), num(v.descuento), num(v.venta_total), num(v.costo_hora), num(v.costo_total),
+        num(v.ganancia), num(v.margen), v.forma_pago, v.plazo_dias, fechaCorta(v.fecha_vencimiento), fechaCorta(v.fecha_cobro)]);
+      const csv = [columnas, ...filas].map((f) => f.map((x) => '"' + String(x ?? "").replace(/"/g, '""') + '"').join(";")).join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+      a.download = "rentabilidad_y_ventas_" + new Date().toISOString().slice(0, 10) + ".csv";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    // Eventos
+    Object.keys(FILTROS).forEach((id) => $(id).addEventListener("change", actualizar));
+    $("buscador").addEventListener("input", actualizar);
+    $("btn-limpiar").addEventListener("click", () => { Object.keys(FILTROS).forEach((id) => ($(id).value = "")); $("buscador").value = ""; actualizar(); });
+    $("btn-nueva").addEventListener("click", abrirModal);
+    $("btn-cancelar").addEventListener("click", cerrarModal);
+    ["n-servicio", "n-pago", "n-horas", "n-fecha"].forEach((id) => $(id).addEventListener("input", calcularFormulario));
+
+    Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    cargarTodo();
+  </script>
+</body>
+</html>
